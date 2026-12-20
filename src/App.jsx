@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { Plus, Search, Shuffle, Lock } from 'lucide-react'
-import { supabase } from './lib/supabase'
+import { useEffect, useState } from 'react'
+import { Plus, Search, Shuffle } from 'lucide-react'
 import { useFlowers } from './hooks/useFlowers'
 import FlowerCard from './components/FlowerCard'
 import FlowerModal from './components/FlowerModal'
 import ImageViewerModal from './components/ImageViewerModal'
 import ConfirmModal from './components/ConfirmModal'
-import LoginPage from './components/LoginPage'
 import SamplePage from './components/SamplePage'
 import AdminPage from './components/AdminPage'
 import headerFlowerIcon from './assets/flower-header-line.png'
@@ -31,9 +29,6 @@ function FlowerLogo() {
   )
 }
 
-const REMEMBER_KEY = 'flower.remember-device'
-const SESSION_ONLY_KEY = 'flower.session-only'
-
 export default function App() {
   const pathname = usePathname()
   if (pathname === '/sample' || pathname.startsWith('/sample/')) {
@@ -49,89 +44,7 @@ export default function App() {
       />
     )
   }
-  return <AuthGate />
-}
-
-function AuthGate() {
-  const [session, setSession] = useState(undefined) // undefined = checking, null = no session
-  const [recoveryMode, setRecoveryMode] = useState(false)
-  /** 비밀번호 재설정 링크로 온 세션은 '기억하기'가 없어도 로그아웃하면 안 됨 */
-  const passwordRecoveryBypassRef = useRef(false)
-
-  useEffect(() => {
-    const syncRecoveryFromUrl = () => {
-      if (typeof window === 'undefined') return
-      try {
-        const fromHash = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('type')
-        const fromSearch = new URLSearchParams(window.location.search).get('type')
-        if (fromHash === 'recovery' || fromSearch === 'recovery') {
-          passwordRecoveryBypassRef.current = true
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    syncRecoveryFromUrl()
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, sess) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        passwordRecoveryBypassRef.current = true
-        setRecoveryMode(true)
-        setSession(sess ?? null)
-        return
-      }
-      setSession(sess ?? null)
-      if (event === 'SIGNED_OUT') {
-        setRecoveryMode(false)
-        passwordRecoveryBypassRef.current = false
-        window.localStorage.removeItem(REMEMBER_KEY)
-        window.sessionStorage.removeItem(SESSION_ONLY_KEY)
-      }
-    })
-
-    const runInitialSessionCheck = async () => {
-      // PASSWORD_RECOVERY 등 URL 처리가 끝난 뒤 세션을 읽도록 한 틱 미룸
-      await new Promise((r) => setTimeout(r, 0))
-      syncRecoveryFromUrl()
-      const { data } = await supabase.auth.getSession()
-      const sess = data.session
-      if (sess) {
-        const remember = window.localStorage.getItem(REMEMBER_KEY) === 'true'
-        const sessionOnly = window.sessionStorage.getItem(SESSION_ONLY_KEY) === 'true'
-        if (!remember && !sessionOnly && !passwordRecoveryBypassRef.current) {
-          await supabase.auth.signOut()
-          setSession(null)
-          return
-        }
-      }
-      setSession(sess ?? null)
-    }
-    void runInitialSessionCheck()
-
-    return () => subscription.unsubscribe()
-  }, [])
-
-  if (session === undefined) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-checking">
-          <div className="spinner" />
-        </div>
-      </div>
-    )
-  }
-
-  if (!session || recoveryMode) {
-    return (
-      <LoginPage
-        key={recoveryMode ? 'password-recovery' : 'auth'}
-        recoveryMode={recoveryMode}
-        onPasswordReset={() => setRecoveryMode(false)}
-      />
-    )
-  }
-
-  return <MainApp session={session} />
+  return <MainApp session={null} />
 }
 
 function MainApp({ session }) {
@@ -151,7 +64,7 @@ function MainApp({ session }) {
     if (editFlower) {
       await updateFlower(editFlower.id, data)
     } else {
-      await addFlower({ ...data, user_id: session?.user?.id })
+      await addFlower(data)
     }
     setEditFlower(null)
   }
@@ -175,10 +88,6 @@ function MainApp({ session }) {
     await deleteFlower(deleteTarget.id)
     await refetch()
     setDeleteTarget(null)
-  }
-
-  const handleLock = async () => {
-    await supabase.auth.signOut()
   }
 
   return (
@@ -235,15 +144,6 @@ function MainApp({ session }) {
                 aria-label="랜덤 섞기"
               >
                 <Shuffle size={11} aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="header-lock-btn"
-                onClick={handleLock}
-                title="로그인 화면 돌아가기"
-                aria-label="로그인 화면 돌아가기"
-              >
-                <Lock size={11} aria-hidden />
               </button>
             </div>
           </div>

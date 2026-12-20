@@ -8,16 +8,10 @@ export function useFlowers(userId) {
 
   const fetchFlowers = useCallback(
     async ({ showLoading = true } = {}) => {
-      if (!userId) {
-        setFlowers([])
-        setLoading(false)
-        return
-      }
       if (showLoading) setLoading(true)
       const { data, error } = await supabase
         .from('flowers')
         .select('*')
-        .eq('user_id', userId)
         .order('created_at', { ascending: false })
       if (!error) setFlowers(data || [])
       setLoading(false)
@@ -33,7 +27,7 @@ export function useFlowers(userId) {
   }, [fetchFlowers])
 
   const addFlower = async (flower) => {
-    const payload = userId ? { ...flower, user_id: userId } : flower
+    const { user_id: _ignored, ...payload } = flower
     const { data, error } = await supabase.from('flowers').insert([payload]).select()
     if (!error && data) setFlowers((prev) => [data[0], ...prev])
     return { data, error }
